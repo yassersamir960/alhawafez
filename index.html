@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1F3864">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="الحوافز">
+<title>حاسبة ومراجعة الحوافز</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo">ح</span>
+    <div>
+      <h1>حاسبة ومراجعة الحوافز</h1>
+      <p id="brand-sub">الإدارة المالية — مودرن / سمارت</p>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ================= CALCULATOR ================= -->
+  <section id="view-calc" class="view active">
+    <div class="seg seg-sections" id="calc-sections"></div>
+
+    <div class="card">
+      <h2 class="card-title">بيانات العملية</h2>
+
+      <label class="field">
+        <span>المدرسة</span>
+        <select id="c-school"></select>
+      </label>
+
+      <label class="field">
+        <span>الشخص / الدور</span>
+        <select id="c-person"></select>
+      </label>
+
+      <label class="field">
+        <span>مبلغ الغرامة (جنيه)</span>
+        <input id="c-amount" type="number" inputmode="decimal" step="any" value="100">
+      </label>
+
+      <label class="field">
+        <span>عدد الصفوف بنفس السبب لنفس الشخص (المجموعة)</span>
+        <input id="c-group" type="number" inputmode="numeric" step="1" min="1" value="1">
+      </label>
+
+      <div class="field">
+        <span>معاملة السطر ده</span>
+        <div class="seg" id="c-treat">
+          <button type="button" data-v="mult" class="on">مضروب</button>
+          <button type="button" data-v="none">بدون مضاعف</button>
+        </div>
+      </div>
+
+      <label class="field">
+        <span>الحالة (طريقة التوزيع)</span>
+        <select id="c-case"></select>
+      </label>
+
+      <label class="field">
+        <span>مضاعف يدوي (لو الشخص مش في الجدول)</span>
+        <input id="c-manual" type="number" inputmode="decimal" step="any" placeholder="اختياري">
+      </label>
+    </div>
+
+    <div id="c-warn" class="warn hidden"></div>
+
+    <div class="card results">
+      <div class="kpi-row">
+        <div class="kpi">
+          <span>المضاعف المستخدم</span>
+          <strong id="c-mult">—</strong>
+        </div>
+        <div class="kpi">
+          <span>الحافز بعد المضاعف</span>
+          <strong id="c-base">—</strong>
+        </div>
+      </div>
+
+      <h2 class="card-title">توزيع الحافز</h2>
+      <table class="dist">
+        <thead>
+          <tr><th>الدور</th><th>النسبة</th><th>الزيادة</th><th>نصيب الدور</th><th>إجمالي الدور</th></tr>
+        </thead>
+        <tbody id="c-dist"></tbody>
+        <tfoot>
+          <tr class="total"><td colspan="4">الإجمالي</td><td id="c-total">—</td></tr>
+        </tfoot>
+      </table>
+
+      <div class="kpi-row">
+        <div class="kpi wide">
+          <span>نصيب المحاسب الواحد</span>
+          <strong id="c-peracc">—</strong>
+        </div>
+      </div>
+      <p class="hint" id="c-pctsum"></p>
+    </div>
+  </section>
+
+  <!-- ================= REVIEW ================= -->
+  <section id="view-review" class="view">
+    <div class="card">
+      <h2 class="card-title">الصق بيانات الشيت</h2>
+      <p class="hint">انسخ الصفوف من الإكسل والصقها هنا. الترتيب: القسم، الاسم، سبب الغرامة، رقم الإيصال، مبلغ الغرامة، المضاعف، القيمة بعد المضاعف، نصيب المحاسبين، نصيب المدير، الإجمالي.</p>
+      <textarea id="r-input" rows="6" placeholder="مالي&#9;ياسر&#9;تأخير&#9;5001&#9;100&#9;5&#9;500&#9;400&#9;100&#9;500"></textarea>
+      <div class="btn-row">
+        <button id="r-run" class="btn primary">حلّل</button>
+        <button id="r-clear" class="btn ghost">مسح</button>
+      </div>
+    </div>
+
+    <div id="r-summary" class="card hidden">
+      <div class="kpi-row">
+        <div class="kpi"><span>الصفوف</span><strong id="s-rows">0</strong></div>
+        <div class="kpi"><span>الأخطاء</span><strong id="s-errors" class="bad">0</strong></div>
+        <div class="kpi"><span>التنبيهات</span><strong id="s-notes" class="warnc">0</strong></div>
+      </div>
+      <div class="kpi-row">
+        <div class="kpi"><span>إجمالي المكتوب</span><strong id="s-written">0</strong></div>
+        <div class="kpi"><span>إجمالي المحسوب</span><strong id="s-computed">0</strong></div>
+      </div>
+      <p class="hint" id="s-diff"></p>
+    </div>
+
+    <div id="r-errors" class="stack"></div>
+    <div id="r-notes" class="stack"></div>
+  </section>
+
+  <!-- ================= RULES ================= -->
+  <section id="view-rules" class="view">
+    <div class="seg seg-sections" id="rules-sections"></div>
+
+    <div class="card">
+      <h2 class="card-title">الأقسام</h2>
+      <p class="hint">أي قسم بتضيفه بياخد جدول قواعده لوحده (مضاعفات + توزيع + إعدادات).</p>
+      <div id="rules-sections-list" class="rules-list"></div>
+      <button class="btn ghost small" id="rules-add-section">+ ضيف قسم</button>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">المدارس</h2>
+      <p class="hint">كل مدرسة بتاخد عمود مضاعف في جدول المضاعفات. غير الاسم أو ضيف مدرسة جديدة.</p>
+      <div id="rules-schools-list" class="rules-list"></div>
+      <button class="btn ghost small" id="rules-add-school">+ ضيف مدرسة</button>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">مضاعفات الغرامات</h2>
+      <p class="hint">مضاعف لكل شخص لكل مدرسة. أي رقم هنا بيتحسب على طول.</p>
+      <div id="rules-mult" class="rules-list"></div>
+      <button class="btn ghost small" id="rules-add-mult">+ ضيف شخص</button>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">توزيع الحافز</h2>
+      <p class="hint">الحالة، الدور، النسبة، والزيادة. كل قسم ليه جدوله لوحده.</p>
+      <div id="rules-dist" class="rules-list"></div>
+      <button class="btn ghost small" id="rules-add-dist">+ ضيف دور</button>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">إعدادات القسم</h2>
+      <label class="field">
+        <span>حد التكرار — عدد الصفوف اللي بتتضرب في المجموعة</span>
+        <input id="rules-limit" type="number" min="1" step="1">
+      </label>
+      <label class="field">
+        <span>عدد المحاسبين اللي بيتقسم عليهم النصيب</span>
+        <input id="rules-accounts" type="number" min="1" step="1">
+      </label>
+    </div>
+  </section>
+
+  <!-- ================= DATA ================= -->
+  <section id="view-data" class="view">
+    <div class="card">
+      <h2 class="card-title">بياناتك على تليفونك</h2>
+      <p class="hint">كل حاجة بتتحفظ على الجهاز نفسه. مفيش سيرفر ومفيش رفع لأي مكان. اعمل نسخة احتياطية من وقت للتاني.</p>
+      <div class="btn-row">
+        <button class="btn primary" id="d-export">تنزيل نسخة احتياطية</button>
+        <label class="btn ghost" for="d-import">استرجاع نسخة</label>
+        <input id="d-import" type="file" accept="application/json" hidden>
+      </div>
+      <div class="btn-row">
+        <button class="btn danger" id="d-reset">رجّع القواعد الافتراضية</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 class="card-title">عن التطبيق</h2>
+      <p class="hint">حاسبة الحوافز + مراجعة الشيتات. التلات أقسام: مالي، إداري، متنوع. كل قسم ليه قواعده: المضاعفات، النسب، الزيادات، وحد التكرار.</p>
+      <p class="hint">قاعدة التكرار: في المجموعة اللي فيها نفس الشخص ونفس السبب، المسموح ٣ صفوف مضروبين بس والباقي بدون مضاعف — والترتيب مش مهم.</p>
+      <p class="hint" id="d-version"></p>
+    </div>
+  </section>
+
+</main>
+
+<nav class="tabbar">
+  <button data-tab="calc" class="active"><span class="ico">٪</span>الحاسبة</button>
+  <button data-tab="review"><span class="ico">✓</span>المراجعة</button>
+  <button data-tab="rules"><span class="ico">⚙</span>القواعد</button>
+  <button data-tab="data"><span class="ico">⤓</span>بياناتي</button>
+</nav>
+
+<script src="logic.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
