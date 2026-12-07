@@ -1,10 +1,14 @@
-const CACHE = "hawafez-v3-1";
+const CACHE = "hawafez-v4-1";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./logic.js",
   "./app.js",
+  "./report.js",
+  "./vendor/xlsx.full.min.js",
+  "./vendor/jspdf.umd.min.js",
+  "./vendor/html2canvas.min.js",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png"

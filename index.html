@@ -205,16 +205,67 @@
     </div>
   </section>
 
+  <!-- ================= REPORT ================= -->
+  <section id="view-report" class="view">
+    <div class="card">
+      <h2 class="card-title">بيانات التقرير</h2>
+      <label class="field">
+        <span>اسم المدرسة (زي ما يظهر في التقرير)</span>
+        <input id="rp-school" type="text" placeholder="مدرسة الاورمان الفيوم مودرن">
+      </label>
+      <label class="field">
+        <span>الشهر</span>
+        <input id="rp-month" type="text" placeholder="11-2026">
+      </label>
+    </div>
+
+    <div class="seg seg-sections" id="rp-sections"></div>
+
+    <div class="card">
+      <h2 class="card-title" id="rp-sec-title">الصفوف</h2>
+      <p class="hint" id="rp-paste-hint"></p>
+      <textarea id="rp-paste" rows="5" placeholder="172&#9;سبب الغرامة&#9;اسم المخطئ&#9;سارة&#9;50"></textarea>
+      <div class="btn-row">
+        <button id="rp-add" class="btn primary">أضف الصفوف</button>
+        <button id="rp-clear" class="btn ghost">مسح القسم</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="rp-table"></div>
+    </div>
+
+    <div class="btn-row">
+      <button id="rp-preview" class="btn primary">عرض التقرير</button>
+    </div>
+
+    <div id="rp-actions" class="btn-row hidden">
+      <button id="rp-pdf" class="btn primary">تصدير PDF</button>
+      <button id="rp-xlsx" class="btn ghost">تصدير إكسل</button>
+    </div>
+
+    <div id="rp-preview-wrap" class="card hidden">
+      <h2 class="card-title">معاينة التقرير</h2>
+      <p class="hint">دي نفس الشكل اللي بيتصدّر. الأعمدة الكتير بتتقصّر على الشاشة بس، الملف بيطلع كامل.</p>
+      <div id="rp-preview-box"></div>
+    </div>
+  </section>
+
 </main>
 
 <nav class="tabbar">
   <button data-tab="calc" class="active"><span class="ico">٪</span>الحاسبة</button>
   <button data-tab="review"><span class="ico">✓</span>المراجعة</button>
   <button data-tab="rules"><span class="ico">⚙</span>القواعد</button>
+  <button data-tab="report"><span class="ico">📄</span>التقرير</button>
   <button data-tab="data"><span class="ico">⤓</span>بياناتي</button>
 </nav>
 
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/html2canvas.min.js"></script>
 <script src="logic.js"></script>
 <script src="app.js"></script>
+<script src="report.js"></script>
 </body>
 </html>

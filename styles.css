@@ -201,3 +201,25 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 /* ---------- grid المضاعفات لكل مدرسة ---------- */
 .school-grid{grid-column:1 / -1;display:grid;grid-template-columns:1fr 1fr;gap:9px}
 @media (max-width:360px){.school-grid{grid-template-columns:1fr}}
+
+/* ================= التقرير ================= */
+.rp-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.rp-edit input,.rp-edit select{width:100%;min-width:70px;font:inherit;font-size:12px;padding:4px 6px;border:1px solid #cfd8e3;border-radius:6px;background:#fff}
+.rp-edit td{padding:3px 4px}
+#rp-preview-box{overflow-x:auto}
+.rp-page{background:#fff;color:#000;padding:10px 12px;margin:0 0 14px;border:1px solid #d6dee8;border-radius:8px;min-width:760px;font-family:"Segoe UI","Tahoma",Arial,sans-serif}
+.rp-h1{text-align:center;font-weight:700;font-size:13px}
+.rp-h2{text-align:center;font-weight:700;font-size:13px}
+.rp-h3{text-align:center;font-weight:700;font-size:13px;margin-bottom:6px}
+.rp-tbl{width:100%;border-collapse:collapse;font-size:10.5px}
+.rp-tbl th,.rp-tbl td{border:1px solid #000;padding:3px 4px;text-align:center;vertical-align:middle}
+.rp-tbl th{background:#eef2f7;font-weight:700;font-size:10px}
+.rp-tbl tfoot td{font-weight:700;background:#f7f9fc}
+.rp-tbl .rp-empty{color:#888}
+.rp-sum{margin-top:10px}
+.rp-sign{display:flex;justify-content:space-between;margin-top:12px;font-size:11px;font-weight:700}
+@media (max-width:520px){
+  .rp-page{min-width:0}
+  .rp-tbl{font-size:9px}
+  .rp-tbl th,.rp-tbl td{padding:2px}
+}
