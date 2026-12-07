@@ -326,8 +326,15 @@
   }
 
   function hidePreview() {
-    $("rp-preview-wrap").classList.add("hidden");
-    $("rp-actions").classList.add("hidden");
+    ["rp-preview-wrap", "rp-actions", "rp-xlsx-wrap", "rp-pdf-wrap"].forEach(function (id) {
+      var el = $(id); if (el) el.classList.add("hidden");
+    });
+    xlsxBuf = null;
+    if (pdfUrl) { URL.revokeObjectURL(pdfUrl); pdfUrl = null; }
+    pdfBlob = null;
+    if ($("rp-pdf-frame")) $("rp-pdf-frame").removeAttribute("src");
+    if ($("rp-xlsx-dl")) $("rp-xlsx-dl").disabled = true;
+    if ($("rp-pdf-dl")) $("rp-pdf-dl").disabled = true;
   }
 
   /* ---------- بناء التقرير ---------- */
@@ -500,108 +507,116 @@
     row.commit();
   }
 
+  /* خلايا القيم بس: القالب هو اللي بيحدد العناوين والدمج والشكل */
+  var TITLE_CELLS = {
+    mali:    { school: "A2", title: "A3" },
+    idari:   { school: "A2", title: "A3" },
+    misc:    { school: "A2", title: "A3" },
+    mirrors: { school: "A2", title: "A3" },
+    groups:  { title: "A2" }
+  };
+  var NAME_CELLS = {
+    mali:    { acc: "A", mgr: "G" },
+    idari:   { acc: "A", mgr: "G" },
+    groups:  { acc: "A" },
+    mirrors: { acc: "A", mgr: "F" }
+  };
+
+  function colName(n) {
+    var s = "";
+    while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+  function refParts(ref) {
+    var m = /^([A-Z]+)(\d+)$/.exec(ref);
+    if (!m) return null;
+    var col = 0;
+    for (var i = 0; i < m[1].length; i++) col = col * 26 + (m[1].charCodeAt(i) - 64);
+    return { r: parseInt(m[2], 10), c: col };
+  }
+  function shiftMerge(m, delta) {
+    var p = m.split(":");
+    if (p.length !== 2 || !delta) return m;
+    var a = refParts(p[0]), b = refParts(p[1]);
+    if (!a || !b) return m;
+    return colName(a.c) + (a.r + delta) + ":" + colName(b.c) + (b.r + delta);
+  }
+
   function fillSheet(ws, secId) {
     var d = buildSectionData(secId);
     var start = DATA_START[secId];
     var n = d.body.length;
-    var totalRow;
-
-    // شكل صفوف الإجمالي/التوقيع/الملخص من القالب قبل أي إزاحة
-    var tailSnaps = [snapRow(ws, start + 1), snapRow(ws, start + 2), snapRow(ws, start + 3), snapRow(ws, start + 4)];
-    for (var z = start + 1; z <= start + 4; z++) {
-      var zr = ws.getRow(z);
-      for (var zc = 1; zc <= ws.columnCount; zc++) zr.getCell(zc).value = null;
-      zr.commit();
-    }
+    var delta = n === 0 ? -1 : n - 1;
+    var merges = (ws.model.merges || []).slice();
 
     if (n === 0) {
       ws.spliceRows(start, 1);
-      totalRow = start;
-    } else {
-      if (n > 1) {
-        var blanks = [];
-        for (var k = 0; k < n - 1; k++) blanks.push([]);
-        ws.spliceRows(start + 1, 0, blanks);
-        for (var r = start + 1; r < start + n; r++) cloneRow(ws, start, r, d.head.length);
-      }
-      totalRow = start + n;
-      // القيم
-      d.body.forEach(function (line, i) {
-        var row = ws.getRow(start + i);
-        line.forEach(function (v, ci) {
-          if (v === "" || v === null || v === undefined) { row.getCell(ci + 1).value = null; return; }
-          row.getCell(ci + 1).value = v;
-        });
-        row.commit();
-      });
+    } else if (n > 1) {
+      var blanks = [];
+      for (var k = 0; k < n - 1; k++) blanks.push([]);
+      // spliceRows بياخد الصفوف كوسائط، مش مصفوفة واحدة
+      ws.spliceRows.apply(ws, [start + 1, 0].concat(blanks));
+      for (var r = start + 1; r < start + n; r++) cloneRow(ws, start, r, d.head.length);
     }
 
-    // إعادة شكل صفوف الإجمالي والتوقيع في مكانها الجديد
-    var maxCol = d.head.length;
-    applySnap(ws, totalRow, tailSnaps[0], maxCol);
-    applySnap(ws, totalRow + 1, tailSnaps[1], maxCol);
-    applySnap(ws, totalRow + 2, tailSnaps[2], maxCol);
-    applySnap(ws, totalRow + 3, tailSnaps[3], maxCol);
+    // نفس دمج القالب، مزحزح مع الصفوف
+    (ws.model.merges || []).slice().forEach(function (m) { try { ws.unMergeCells(m); } catch (e) {} });
+    merges.forEach(function (m) {
+      var p0 = m.split(":");
+      var a0 = p0.length === 2 ? refParts(p0[0]) : null;
+      // دمج العناوين فوق الجدول بيفضل زي ما هو، واللي تحت صف البيانات بيتزحزح معاه
+      var mm = (a0 && a0.r >= start) ? shiftMerge(m, delta) : m;
+      try { ws.mergeCells(mm); } catch (e) {}
+    });
 
-    // صف الإجمالي
+    // القيم
+    d.body.forEach(function (line, i) {
+      var row = ws.getRow(start + i);
+      line.forEach(function (v, ci) {
+        if (v === "" || v === null || v === undefined) { row.getCell(ci + 1).value = null; return; }
+        row.getCell(ci + 1).value = v;
+      });
+      row.commit();
+    });
+
+    var totalRow = n === 0 ? start : start + n;
     var trow = ws.getRow(totalRow);
     d.totalLine.forEach(function (v, ci) {
-      if (v === "" || v === null || v === undefined) { trow.getCell(ci + 1).value = null; return; }
+      if (ci === 0) return; // عنوان «الاجمالى» بتاع القالب بيفضل زي ما هو
+      if (v === "" || v === null || v === undefined) return;
       trow.getCell(ci + 1).value = (typeof v === "number") ? round2(v) : v;
     });
     trow.commit();
 
-    // العناوين
-    ws.getCell("A2").value = report.school || "";
-    ws.getCell("A3").value = titleBlock(secId).l3;
+    // العنوان: قيم بس في خلايا القالب
+    var tc = TITLE_CELLS[secId];
+    if (tc) {
+      if (tc.school) ws.getCell(tc.school).value = report.school || "";
+      if (tc.title) ws.getCell(tc.title).value = titleBlock(secId).l3;
+    }
 
-    // خطوط التوقيع
-    if (secId === "mali" || secId === "idari") {
-      ws.getCell("A" + (totalRow + 2)).value = firstAccountantName();
-      ws.getCell("G" + (totalRow + 2)).value = report.manager || "";
-      resetMerges(ws, ["A1:J1", "A2:J2", "A3:K3",
-        "A" + totalRow + ":E" + totalRow,
-        "A" + (totalRow + 1) + ":C" + (totalRow + 1), "G" + (totalRow + 1) + ":J" + (totalRow + 1),
-        "A" + (totalRow + 2) + ":C" + (totalRow + 2), "G" + (totalRow + 2) + ":J" + (totalRow + 2)]);
-    } else if (secId === "groups") {
-      ws.getCell("A" + (totalRow + 2)).value = firstAccountantName();
-      resetMerges(ws, ["A1:B1", "A2:E2", "A3:E3",
-        "A" + totalRow + ":C" + totalRow,
-        "A" + (totalRow + 1) + ":B" + (totalRow + 1),
-        "A" + (totalRow + 2) + ":B" + (totalRow + 2)]);
-    } else if (secId === "misc") {
-      var s = summaryBlock();
-      var h = totalRow + 2, v = totalRow + 3;
-      var head = ["مالى", "ادارى", "متنوع", "الاجمالى", "النسبة"];
-      var vals = [round2(s.mali), round2(s.idari), round2(s.misc), round2(s.all), s.all ? round2(s.misc / s.all) : 0];
-      head.forEach(function (t, i) { ws.getCell(String.fromCharCode(65 + i) + h).value = t; });
-      vals.forEach(function (t, i) {
-        var cell = ws.getCell(String.fromCharCode(65 + i) + v);
-        cell.value = t;
+    // أسماء المحاسب والمدير في صف التوقيع اللي في القالب
+    var nc = NAME_CELLS[secId];
+    if (nc) {
+      var nameRow = totalRow + 2;
+      if (nc.acc) ws.getCell(nc.acc + nameRow).value = firstAccountantName();
+      if (nc.mgr) ws.getCell(nc.mgr + nameRow).value = report.manager || "";
+    }
+
+    // ملخص «مكافأت متنوعة»: الأرقام في صفها، والعناوين بتاعة القالب
+    if (secId === "misc") {
+      var sm = summaryBlock();
+      var vrow = totalRow + 3;
+      var vals = [round2(sm.mali), round2(sm.idari), round2(sm.misc), round2(sm.all), sm.all ? round2(sm.misc / sm.all) : 0];
+      vals.forEach(function (v, i) {
+        var cell = ws.getCell(colName(i + 1) + vrow);
+        cell.value = v;
         if (i === 4) cell.numFmt = "0.00%";
       });
-      resetMerges(ws, ["A1:G1", "A2:G2", "A3:E3", "A4:E4",
-        "A" + totalRow + ":C" + totalRow, "A" + h + ":E" + h]);
-    } else {
-      ws.getCell("A" + (totalRow + 2)).value = firstAccountantName();
-      ws.getCell("F" + (totalRow + 2)).value = report.manager || "";
-      resetMerges(ws, ["A1:B1", "A2:F2", "A3:F3",
-        "A" + totalRow + ":B" + totalRow,
-        "A" + (totalRow + 1) + ":B" + (totalRow + 1),
-        "A" + (totalRow + 2) + ":B" + (totalRow + 2)]);
     }
-    // منطقة الطباعة = الجدول الفعلي بس
-    var lastCol = String.fromCharCode(64 + Math.min(26, Math.max(1, d.head.length)));
-    try {
-      ws.pageSetup.printArea = "A1:" + lastCol + (totalRow + 2);
-      ws.pageSetup.fitToPage = true;
-      ws.pageSetup.fitToWidth = 1;
-      ws.pageSetup.fitToHeight = 0;
-      ws.pageSetup.orientation = "landscape";
-    } catch (e) {}
 
-    // تنضيف أي خلايا خارج أعمدة الجدول
-    for (var rr2 = 1; rr2 <= ws.rowCount; rr2++) {
+    // تنضيف خلايا زيادة في صفوف الجدول بس (من غير ما نلمس العناوين أو صفوف الملخص)
+    for (var rr2 = start; rr2 <= totalRow; rr2++) {
       var row2 = ws.getRow(rr2);
       var touched = false;
       for (var cc2 = d.head.length + 1; cc2 <= ws.columnCount; cc2++) {
@@ -613,11 +628,8 @@
       if (touched) row2.commit();
     }
 
-    // مسح أي صفوف زايدة ورثها القالب
-    var keep = totalRow + 3;
-    if (ws.rowCount > keep) {
-      ws.spliceRows(keep + 1, ws.rowCount - keep);
-    }
+    var lastUsed = totalRow + (secId === "misc" ? 3 : 2);
+    if (ws.rowCount > lastUsed) ws.spliceRows(lastUsed + 1, ws.rowCount - lastUsed);
     return ws;
   }
 
@@ -638,23 +650,50 @@
     });
   }
 
-  function exportExcel() {
+  /* ---------- الإكسل: معاينة الأول، والتحميل بدوسة منفصلة ---------- */
+  var xlsxBuf = null, xlsxName = "", pdfBlob = null, pdfName = "", pdfUrl = null;
+
+  function fileName(ext) {
+    return ("تقرير الحوافز " + (report.month || "")).trim() + "." + ext;
+  }
+
+  function previewExcel() {
     var btn = $("rp-xlsx"), old = btn.textContent;
     btn.disabled = true; btn.textContent = "بيتجهّز…";
-    buildFilledWorkbook().then(function (wb) {
+    var box = $("rp-xlsx-box");
+    box.innerHTML = '<p class="hint">بيتجهّز…</p>';
+    $("rp-xlsx-wrap").classList.remove("hidden");
+    $("rp-xlsx-dl").disabled = true;
+    $("rp-xlsx-name").textContent = "";
+    return buildFilledWorkbook().then(function (wb) {
       return wb.xlsx.writeBuffer().then(function (buf) {
-        var blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-        var a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = ("تقرير الحوافز " + (report.month || "")).trim() + ".xlsx";
-        document.body.appendChild(a); a.click(); document.body.removeChild(a);
-        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        xlsxBuf = buf;
+        xlsxName = fileName("xlsx");
+        var html = "";
+        SECS.forEach(function (sec) {
+          var ws = wb.getWorksheet(SHEET_OF[sec.id]);
+          if (!ws) return;
+          html += '<div class="rp-page" data-sec="' + sec.id + '">' + sheetToHtml(ws) + '</div>';
+        });
+        box.innerHTML = html || '<p class="hint">مفيش صفحات.</p>';
+        $("rp-xlsx-name").textContent = xlsxName;
+        $("rp-xlsx-dl").disabled = false;
         btn.disabled = false; btn.textContent = old;
       });
     }).catch(function (e) {
+      box.innerHTML = '<p class="hint">حصلت مشكلة في تجهيز الإكسل: ' + esc(e && e.message ? e.message : e) + '</p>';
       btn.disabled = false; btn.textContent = old;
-      alert("حصلت مشكلة في تجهيز الإكسل: " + (e && e.message ? e.message : e));
     });
+  }
+
+  function downloadExcel() {
+    if (!xlsxBuf) { alert("اعمل معاينة الإكسل الأول."); return; }
+    var blob = new Blob([xlsxBuf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = xlsxName || fileName("xlsx");
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
   }
 
   /* ---------- عرض الورقة كـ HTML (للمعاينة والـ PDF) ---------- */
@@ -850,19 +889,38 @@
     });
   }
 
-  function exportPDF() {
+  /* ---------- الـ PDF: معاينة جوه الصفحة، والتحميل بدوسة منفصلة ---------- */
+  function previewPDF() {
     var btn = $("rp-pdf"), old = btn.textContent;
-    btn.disabled = true; btn.textContent = "بيتحمّل…";
+    btn.disabled = true; btn.textContent = "بيتجهّز…";
+    var wrap = $("rp-pdf-wrap");
+    wrap.classList.remove("hidden");
+    $("rp-pdf-dl").disabled = true;
+    $("rp-pdf-name").textContent = "بنجهّز المعاينة…";
     var prep = $("rp-preview-wrap").classList.contains("hidden") ? renderPreview() : Promise.resolve();
-    prep.then(function () { return new Promise(function (r) { setTimeout(r, 120); }); })
+    return prep.then(function () { return new Promise(function (r) { setTimeout(r, 120); }); })
       .then(buildPDF)
       .then(function (pdf) {
-        pdf.save(("تقرير الحوافز " + (report.month || "")).trim() + ".pdf");
+        pdfBlob = pdf.output("blob");
+        pdfName = fileName("pdf");
+        if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+        pdfUrl = URL.createObjectURL(pdfBlob);
+        $("rp-pdf-frame").src = pdfUrl;
+        $("rp-pdf-name").textContent = pdfName;
+        $("rp-pdf-dl").disabled = false;
         btn.disabled = false; btn.textContent = old;
       }).catch(function () {
+        $("rp-pdf-name").textContent = "حصلت مشكلة في تجهيز الـ PDF. جرّب تاني.";
         btn.disabled = false; btn.textContent = old;
-        alert("حصلت مشكلة في تجهيز الـ PDF. جرّب تاني.");
       });
+  }
+
+  function downloadPDF() {
+    if (!pdfBlob) { alert("اعمل معاينة الـ PDF الأول."); return; }
+    var a = document.createElement("a");
+    a.href = pdfUrl || URL.createObjectURL(pdfBlob);
+    a.download = pdfName || fileName("pdf");
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
   }
 
   /* ---------- ربط ---------- */
@@ -899,8 +957,10 @@
       hidePreview();
     });
     $("rp-preview").addEventListener("click", renderPreview);
-    $("rp-xlsx").addEventListener("click", exportExcel);
-    $("rp-pdf").addEventListener("click", exportPDF);
+    $("rp-xlsx").addEventListener("click", previewExcel);
+    $("rp-pdf").addEventListener("click", previewPDF);
+    $("rp-xlsx-dl").addEventListener("click", downloadExcel);
+    $("rp-pdf-dl").addEventListener("click", downloadPDF);
     buildSecPicker();
     renderEditor();
   }
@@ -909,7 +969,9 @@
   else init();
 
   window.HawafezReport = {
-    exportExcel: exportExcel, exportPDF: exportPDF, renderPreview: renderPreview,
+    exportExcel: previewExcel, exportPDF: previewPDF,
+    previewExcel: previewExcel, previewPDF: previewPDF,
+    downloadExcel: downloadExcel, downloadPDF: downloadPDF, renderPreview: renderPreview,
     buildPDF: buildPDF, buildFilledWorkbook: buildFilledWorkbook,
     sheetToHtml: sheetToHtml, report: report
   };
