@@ -352,9 +352,20 @@
     "اجمالي المكافاة", "مكافأة المحاسبين", "زيادة المحاسب 44%", "مكافآة المدير",
     "زيادة المدير المالى 25% سفر + 20 % الزيادة باجمالى زيادة 50 %"];
 
+  /* عدد أعمدة المحاسبين كما في ملفه: 3 أعمدة (ساره / ياسر / علاء محمد) */
+  var TPL_ACC_COLS = { mali: 3, idari: 3 };
+
+  function normName(s) {
+    return String(s === undefined || s === null ? "" : s)
+      .replace(/\s+/g, "").replace(/ة/g, "ه")
+      .replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ـ/g, "");
+  }
+
   function buildSectionData(secId) {
     if (secId === "mali" || secId === "idari") {
       var accs = accountantsFor(secId);
+      var cap = TPL_ACC_COLS[secId] || 0;
+      if (cap && accs.length > cap) accs = accs.slice(0, cap);
       var head = HEAD_MAIN.concat(accs);
       var body = [];
       var totals = { fine: 0, total: 0, accShare: 0, accInc: 0, mgrShare: 0, mgrInc: 0 };
@@ -365,15 +376,17 @@
           round2(c.fine), round2(c.total), round2(c.accShare), round2(c.accInc), round2(c.mgrShare), round2(c.mgrInc)];
         var splitAll = (r.kase === "إيصال نسرين");
         accs.forEach(function (a) {
-          line.push(splitAll || a === r.accountant ? round2(c.accColumn) : "");
+          line.push(splitAll || normName(a) === normName(r.accountant) ? round2(c.accColumn) : "");
         });
         totals.fine += c.fine; totals.total += c.total;
         totals.accShare += c.accShare; totals.accInc += c.accInc;
         totals.mgrShare += c.mgrShare; totals.mgrInc += c.mgrInc;
+        var slot = null;
+        accs.forEach(function (a) { if (normName(a) === normName(r.accountant)) slot = a; });
         if (r.kase === "إيصال نسرين") {
           accs.forEach(function (a) { perAcc[a] = (perAcc[a] || 0) + c.accColumn; });
-        } else {
-          perAcc[r.accountant] = (perAcc[r.accountant] || 0) + c.accColumn;
+        } else if (slot) {
+          perAcc[slot] = (perAcc[slot] || 0) + c.accColumn;
         }
         body.push(line);
       });
