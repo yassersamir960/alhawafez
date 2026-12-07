@@ -223,3 +223,8 @@ table{width:100%;border-collapse:collapse;font-size:14px}
   .rp-tbl{font-size:9px}
   .rp-tbl th,.rp-tbl td{padding:2px}
 }
+
+/* جدول مطابق للقالب */
+.rp-page{background:#fff;padding:0;border:0;min-width:0;display:inline-block;width:auto;overflow:visible}
+.xl{border-collapse:collapse;table-layout:fixed;direction:rtl;background:#fff}
+.xl td{overflow:hidden;word-wrap:break-word;padding:1px 2px;line-height:1.25}

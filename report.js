@@ -423,103 +423,362 @@
     return { mali: mali, idari: idari, misc: misc, all: all };
   }
 
-  /* ---------- معاينة ---------- */
-  function renderPreview() {
-    var box = $("rp-preview-box");
-    var html = "";
-    SECS.forEach(function (sec) {
-      if (sec.id === "mirrors" && !mirrorsRows().length) return;
-      var d = buildSectionData(sec.id);
-      var tb = titleBlock(sec.id);
-      html += '<div class="rp-page" data-sec="' + sec.id + '">' +
-        '<div class="rp-h1">' + esc(tb.l1) + '</div>' +
-        '<div class="rp-h2">' + esc(tb.l2) + '</div>' +
-        '<div class="rp-h3">' + esc(tb.l3) + '</div>' +
-        '<table class="rp-tbl"><thead><tr>' +
-        d.head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join("") +
-        '</tr></thead><tbody>' +
-        (d.body.length ? d.body.map(function (line) {
-          return '<tr>' + line.map(function (v, ci) {
-            if (ci === 0) return '<td>' + esc(v) + '</td>';
-            return '<td>' + (typeof v === "number" ? money(v) : esc(v)) + '</td>';
-          }).join("") + '</tr>';
-        }).join("") : '<tr><td colspan="' + d.head.length + '" class="rp-empty">مفيش صفوف</td></tr>') +
-        '</tbody><tfoot><tr>' +
-        d.totalLine.map(function (v, ci) {
-          if (ci === 0) return '<td>' + esc(v) + '</td>';
-          return '<td>' + (typeof v === "number" ? money(v) : esc(v)) + '</td>';
-        }).join("") + '</tr></tfoot></table>' +
-        (sec.id === "misc" ? miscSummaryHtml() : "") +
-        '<div class="rp-sign"><span>محاسب: ' + esc(firstAccountantName()) + '</span><span>المدير المالى: نسرين سمير</span></div>' +
-        '</div>';
-    });
-    box.innerHTML = html;
-    $("rp-preview-wrap").classList.remove("hidden");
-    $("rp-actions").classList.remove("hidden");
-  }
-
-  function miscSummaryHtml() {
-    var s = summaryBlock();
-    return '<table class="rp-tbl rp-sum"><thead><tr><th>مالى</th><th>ادارى</th><th>متنوع</th><th>الاجمالى</th><th>النسبة</th></tr></thead>' +
-      '<tbody><tr><td>' + money(s.mali) + '</td><td>' + money(s.idari) + '</td><td>' + money(s.misc) + '</td><td>' + money(s.all) + '</td><td>' + (s.all ? (s.misc / s.all * 100).toFixed(2) + "%" : "0%") + '</td></tr></tbody></table>';
-  }
+  /* ---------- القالب ---------- */
+  var TPL_URL = "template/template.xlsx";
+  var tplPromise = null;
+  var SHEET_OF = { mali: "مالى", idari: "ادارى", groups: "مجموعات", misc: "مكافأت متنوعة ", mirrors: "المرايا" };
+  var DATA_START = { mali: 5, idari: 5, groups: 5, misc: 6, mirrors: 5 };
 
   function firstAccountantName() {
     var names = accountantsList();
     return names.length ? names[0] : "";
   }
 
-  /* ---------- إكسل ---------- */
-  function sheetFromSection(secId) {
-    var d = buildSectionData(secId);
-    var tb = titleBlock(secId);
-    var aoa = [];
-    aoa.push([tb.l1]);
-    aoa.push([tb.l2]);
-    aoa.push([tb.l3]);
-    aoa.push([]);
-    aoa.push(d.head);
-    d.body.forEach(function (line) { aoa.push(line); });
-    aoa.push(d.totalLine);
-    aoa.push([]);
-    aoa.push(["محاسب", "", "", "", "", "", "المدير المالى"]);
-    aoa.push([firstAccountantName(), "", "", "", "", "", "نسرين سمير"]);
-    if (secId === "misc") {
-      var s = summaryBlock();
-      aoa.push([]);
-      aoa.push(["مالى", "ادارى", "متنوع", "الاجمالى", "النسبة"]);
-      aoa.push([s.mali, s.idari, s.misc, s.all, s.all ? s.misc / s.all : 0]);
+  function loadTemplate() {
+    if (!tplPromise) {
+      tplPromise = fetch(TPL_URL).then(function (r) {
+        if (!r.ok) throw new Error("template " + r.status);
+        return r.arrayBuffer();
+      }).then(function (buf) {
+        var wb = new ExcelJS.Workbook();
+        return wb.xlsx.load(buf).then(function () { return wb; });
+      });
     }
-    var ws = XLSX.utils.aoa_to_sheet(aoa);
-    var width = d.head.length;
-    ws["!merges"] = [
-      { s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, width - 1) } },
-      { s: { r: 1, c: 0 }, e: { r: 1, c: Math.max(0, width - 1) } },
-      { s: { r: 2, c: 0 }, e: { r: 2, c: Math.max(0, width - 1) } }
-    ];
-    var cols = [{ wch: 5 }, { wch: 11 }, { wch: 42 }, { wch: 24 }, { wch: 24 }, { wch: 10 }, { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 12 }, { wch: 18 }];
-    while (cols.length < width) cols.push({ wch: 11 });
-    ws["!cols"] = cols.slice(0, width);
+    return tplPromise;
+  }
+
+  function cloneRow(ws, fromRow, toRow, maxCol) {
+    var src = ws.getRow(fromRow), dst = ws.getRow(toRow);
+    dst.height = src.height;
+    var lim = maxCol || ws.columnCount;
+    for (var c = 1; c <= ws.columnCount; c++) {
+      var st = (c <= lim) ? src.getCell(c).style : null;
+      dst.getCell(c).style = st ? JSON.parse(JSON.stringify(st)) : {};
+      if (c > lim) dst.getCell(c).value = null;
+    }
+  }
+
+  function resetMerges(ws, list) {
+    (ws.model.merges || []).slice().forEach(function (m) {
+      try { ws.unMergeCells(m); } catch (e) {}
+    });
+    list.forEach(function (m) { try { ws.mergeCells(m); } catch (e) {} });
+  }
+
+  function snapRow(ws, r) {
+    var row = ws.getRow(r);
+    var cells = [];
+    for (var c = 1; c <= ws.columnCount; c++) {
+      var st = row.getCell(c).style;
+      cells.push(st ? JSON.parse(JSON.stringify(st)) : null);
+    }
+    return { height: row.height, cells: cells };
+  }
+
+  function applySnap(ws, r, snap, maxCol) {
+    if (!snap) return;
+    var row = ws.getRow(r);
+    row.height = snap.height;
+    var lim = maxCol || ws.columnCount;
+    for (var c = 1; c <= ws.columnCount; c++) {
+      row.getCell(c).value = null;
+      row.getCell(c).style = (c <= lim ? (snap.cells[c - 1] || {}) : {});
+    }
+    row.commit();
+  }
+
+  function fillSheet(ws, secId) {
+    var d = buildSectionData(secId);
+    var start = DATA_START[secId];
+    var n = d.body.length;
+    var totalRow;
+
+    // شكل صفوف الإجمالي/التوقيع/الملخص من القالب قبل أي إزاحة
+    var tailSnaps = [snapRow(ws, start + 1), snapRow(ws, start + 2), snapRow(ws, start + 3), snapRow(ws, start + 4)];
+    for (var z = start + 1; z <= start + 4; z++) {
+      var zr = ws.getRow(z);
+      for (var zc = 1; zc <= ws.columnCount; zc++) zr.getCell(zc).value = null;
+      zr.commit();
+    }
+
+    if (n === 0) {
+      ws.spliceRows(start, 1);
+      totalRow = start;
+    } else {
+      if (n > 1) {
+        var blanks = [];
+        for (var k = 0; k < n - 1; k++) blanks.push([]);
+        ws.spliceRows(start + 1, 0, blanks);
+        for (var r = start + 1; r < start + n; r++) cloneRow(ws, start, r, d.head.length);
+      }
+      totalRow = start + n;
+      // القيم
+      d.body.forEach(function (line, i) {
+        var row = ws.getRow(start + i);
+        line.forEach(function (v, ci) {
+          if (v === "" || v === null || v === undefined) { row.getCell(ci + 1).value = null; return; }
+          row.getCell(ci + 1).value = v;
+        });
+        row.commit();
+      });
+    }
+
+    // إعادة شكل صفوف الإجمالي والتوقيع في مكانها الجديد
+    var maxCol = d.head.length;
+    applySnap(ws, totalRow, tailSnaps[0], maxCol);
+    applySnap(ws, totalRow + 1, tailSnaps[1], maxCol);
+    applySnap(ws, totalRow + 2, tailSnaps[2], maxCol);
+    applySnap(ws, totalRow + 3, tailSnaps[3], maxCol);
+
+    // صف الإجمالي
+    var trow = ws.getRow(totalRow);
+    d.totalLine.forEach(function (v, ci) {
+      if (v === "" || v === null || v === undefined) { trow.getCell(ci + 1).value = null; return; }
+      trow.getCell(ci + 1).value = (typeof v === "number") ? round2(v) : v;
+    });
+    trow.commit();
+
+    // العناوين
+    ws.getCell("A2").value = report.school || "";
+    ws.getCell("A3").value = titleBlock(secId).l3;
+
+    // خطوط التوقيع
+    if (secId === "mali" || secId === "idari") {
+      ws.getCell("A" + (totalRow + 2)).value = firstAccountantName();
+      ws.getCell("G" + (totalRow + 2)).value = report.manager || "";
+      resetMerges(ws, ["A1:J1", "A2:J2", "A3:K3",
+        "A" + totalRow + ":E" + totalRow,
+        "A" + (totalRow + 1) + ":C" + (totalRow + 1), "G" + (totalRow + 1) + ":J" + (totalRow + 1),
+        "A" + (totalRow + 2) + ":C" + (totalRow + 2), "G" + (totalRow + 2) + ":J" + (totalRow + 2)]);
+    } else if (secId === "groups") {
+      ws.getCell("A" + (totalRow + 2)).value = firstAccountantName();
+      resetMerges(ws, ["A1:B1", "A2:E2", "A3:E3",
+        "A" + totalRow + ":C" + totalRow,
+        "A" + (totalRow + 1) + ":B" + (totalRow + 1),
+        "A" + (totalRow + 2) + ":B" + (totalRow + 2)]);
+    } else if (secId === "misc") {
+      var s = summaryBlock();
+      var h = totalRow + 2, v = totalRow + 3;
+      var head = ["مالى", "ادارى", "متنوع", "الاجمالى", "النسبة"];
+      var vals = [round2(s.mali), round2(s.idari), round2(s.misc), round2(s.all), s.all ? round2(s.misc / s.all) : 0];
+      head.forEach(function (t, i) { ws.getCell(String.fromCharCode(65 + i) + h).value = t; });
+      vals.forEach(function (t, i) {
+        var cell = ws.getCell(String.fromCharCode(65 + i) + v);
+        cell.value = t;
+        if (i === 4) cell.numFmt = "0.00%";
+      });
+      resetMerges(ws, ["A1:G1", "A2:G2", "A3:E3", "A4:E4",
+        "A" + totalRow + ":C" + totalRow, "A" + h + ":E" + h]);
+    } else {
+      ws.getCell("A" + (totalRow + 2)).value = firstAccountantName();
+      ws.getCell("F" + (totalRow + 2)).value = report.manager || "";
+      resetMerges(ws, ["A1:B1", "A2:F2", "A3:F3",
+        "A" + totalRow + ":B" + totalRow,
+        "A" + (totalRow + 1) + ":B" + (totalRow + 1),
+        "A" + (totalRow + 2) + ":B" + (totalRow + 2)]);
+    }
+    // منطقة الطباعة = الجدول الفعلي بس
+    var lastCol = String.fromCharCode(64 + Math.min(26, Math.max(1, d.head.length)));
+    try {
+      ws.pageSetup.printArea = "A1:" + lastCol + (totalRow + 2);
+      ws.pageSetup.fitToPage = true;
+      ws.pageSetup.fitToWidth = 1;
+      ws.pageSetup.fitToHeight = 0;
+      ws.pageSetup.orientation = "landscape";
+    } catch (e) {}
+
+    // تنضيف أي خلايا خارج أعمدة الجدول
+    for (var rr2 = 1; rr2 <= ws.rowCount; rr2++) {
+      var row2 = ws.getRow(rr2);
+      var touched = false;
+      for (var cc2 = d.head.length + 1; cc2 <= ws.columnCount; cc2++) {
+        var cell2 = row2.getCell(cc2);
+        if (cell2.value !== null || (cell2.style && Object.keys(cell2.style).length)) {
+          cell2.value = null; cell2.style = {}; touched = true;
+        }
+      }
+      if (touched) row2.commit();
+    }
+
+    // مسح أي صفوف زايدة ورثها القالب
+    var keep = totalRow + 3;
+    if (ws.rowCount > keep) {
+      ws.spliceRows(keep + 1, ws.rowCount - keep);
+    }
     return ws;
   }
 
-  function buildWorkbook() {
-    var wb = XLSX.utils.book_new();
-    wb.Workbook = { Views: [{ RTL: true }] };
-    SECS.forEach(function (sec) {
-      if (sec.id === "mirrors" && !mirrorsRows().length) return;
-      XLSX.utils.book_append_sheet(wb, sheetFromSection(sec.id), sec.sheet.slice(0, 31));
+  function buildFilledWorkbook() {
+    return loadTemplate().then(function (base) {
+      return base.xlsx.writeBuffer().then(function (buf) {
+        var wb = new ExcelJS.Workbook();
+        return wb.xlsx.load(buf).then(function () {
+          SECS.forEach(function (sec) {
+            var ws = wb.getWorksheet(SHEET_OF[sec.id]);
+            if (!ws) return;
+            fillSheet(ws, sec.id);
+          });
+          wb.calcProperties.fullCalcOnLoad = true;
+          return wb;
+        });
+      });
     });
-    return wb;
   }
 
   function exportExcel() {
-    var wb = buildWorkbook();
-    var name = "تقرير الحوافز " + (report.month || "") + ".xlsx";
-    XLSX.writeFile(wb, name.replace(/\s+/g, " ").trim());
+    var btn = $("rp-xlsx"), old = btn.textContent;
+    btn.disabled = true; btn.textContent = "بيتجهّز…";
+    buildFilledWorkbook().then(function (wb) {
+      return wb.xlsx.writeBuffer().then(function (buf) {
+        var blob = new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+        var a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = ("تقرير الحوافز " + (report.month || "")).trim() + ".xlsx";
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+        btn.disabled = false; btn.textContent = old;
+      });
+    }).catch(function (e) {
+      btn.disabled = false; btn.textContent = old;
+      alert("حصلت مشكلة في تجهيز الإكسل: " + (e && e.message ? e.message : e));
+    });
   }
 
-  /* ---------- PDF ---------- */
+  /* ---------- عرض الورقة كـ HTML (للمعاينة والـ PDF) ---------- */
+  function argbColor(c) {
+    if (!c) return null;
+    var v = c.argb || c.value || c;
+    if (typeof v !== "string") return null;
+    if (v.length === 8) return "#" + v.slice(2);
+    if (v.length === 6) return "#" + v;
+    return null;
+  }
+
+  function borderCss(b) {
+    if (!b) return "";
+    var sides = ["top", "right", "bottom", "left"];
+    var out = "";
+    sides.forEach(function (s) {
+      var side = b[s];
+      if (!side || !side.style) return;
+      var col = argbColor(side.color) || "#000";
+      out += "border-" + s + ":1px solid " + col + ";";
+    });
+    return out;
+  }
+
+  function sheetToHtml(ws) {
+    var merges = (ws.model.merges || []).slice();
+    var covered = {};
+    merges.forEach(function (m) {
+      var parts = m.split(":");
+      if (parts.length !== 2) return;
+      var a = decode(parts[0]), b = decode(parts[1]);
+      for (var r = a.r; r <= b.r; r++) {
+        for (var c = a.c; c <= b.c; c++) {
+          if (r === a.r && c === a.c) continue;
+          covered[r + "," + c] = true;
+        }
+      }
+    });
+    function decode(ref) {
+      var m = /^([A-Z]+)(\d+)$/.exec(ref);
+      var col = 0, s = m[1];
+      for (var i = 0; i < s.length; i++) col = col * 26 + (s.charCodeAt(i) - 64);
+      return { r: parseInt(m[2], 10), c: col };
+    }
+    var colCount = ws.columnCount || 10;
+    // آخر عمود فيه بيانات فعلاً (أو داخل دمج) — الباقي بيتشال
+    var maxCol = 1;
+    for (var rr = 1; rr <= ws.rowCount; rr++) {
+      var rw = ws.getRow(rr);
+      for (var cc = 1; cc <= colCount; cc++) {
+        var v0 = rw.getCell(cc).value;
+        if (v0 !== null && v0 !== undefined && v0 !== "") maxCol = Math.max(maxCol, cc);
+      }
+    }
+    merges.forEach(function (m) {
+      var parts = m.split(":");
+      if (parts.length !== 2) return;
+      var b = decode(parts[1]);
+      maxCol = Math.max(maxCol, b.c);
+    });
+    colCount = Math.min(colCount, maxCol);
+    var widths = [];
+    var rawTotal = 0;
+    for (var c = 1; c <= colCount; c++) {
+      var w = (ws.getColumn(c) && ws.getColumn(c).width) || 9;
+      var px = w * 7.2;
+      widths.push(px);
+      rawTotal += px;
+    }
+    var k = rawTotal > 1080 ? 1080 / rawTotal : 1;
+    widths = widths.map(function (v) { return Math.max(24, Math.round(v * k)); });
+    var kFont = Math.min(1, k * 1.6);
+    var totalW = widths.reduce(function (a, b) { return a + b; }, 0);
+    var html = '<table class="xl" style="width:' + totalW + 'px"><colgroup>' + widths.map(function (w) {
+      return '<col style="width:' + w + 'px">';
+    }).join("") + '</colgroup><tbody>';
+
+    for (var r = 1; r <= ws.rowCount; r++) {
+      var row = ws.getRow(r);
+      var cells = "", hasContent = false;
+      for (var c2 = 1; c2 <= colCount; c2++) {
+        if (covered[r + "," + c2]) continue;
+        var cell = row.getCell(c2);
+        var style = cell.style || {};
+        var css = "";
+        var fill = style.fill && style.fill.fgColor ? argbColor(style.fill.fgColor) : null;
+        if (fill && fill !== "#FFFFFF") css += "background:" + fill + ";";
+        var font = style.font || {};
+        if (font.size) css += "font-size:" + Math.min(19, Math.max(7, font.size * kFont)).toFixed(1) + "px;";
+        if (font.bold) css += "font-weight:700;";
+        if (font.name) css += "font-family:'" + font.name + "',Arial,sans-serif;";
+        var fc = argbColor(font.color);
+        if (fc) css += "color:" + fc + ";";
+        css += borderCss(style.border);
+        var al = style.alignment || {};
+        css += "text-align:" + (al.horizontal === "left" ? "left" : al.horizontal === "right" ? "right" : "center") + ";";
+        css += "vertical-align:" + (al.vertical === "top" ? "top" : al.vertical === "bottom" ? "bottom" : "middle") + ";";
+        var span = "";
+        merges.forEach(function (m) {
+          var parts = m.split(":");
+          var a = decode(parts[0]), b = decode(parts[1]);
+          if (a.r === r && a.c === c2) {
+            if (b.c > a.c) span += ' colspan="' + (b.c - a.c + 1) + '"';
+            if (b.r > a.r) span += ' rowspan="' + (b.r - a.r + 1) + '"';
+          }
+        });
+        var val = cell.value;
+        if (val && typeof val === "object") val = (val.result !== undefined ? val.result : (val.text || val.richText && val.richText.map(function (t) { return t.text; }).join(""))) || "";
+        if (val !== null && val !== undefined && val !== "") hasContent = true;
+        cells += '<td' + span + ' style="' + css + '">' + esc(val === null || val === undefined ? "" : val) + '</td>';
+      }
+      if (!hasContent && r > 1 && !cells.replace(/<td[^>]*><\/td>/g, "")) continue;
+      var h = row.height ? ' style="height:' + Math.round(Math.min(64, Math.max(16, row.height * 0.9 * k))) + 'px"' : "";
+      html += "<tr" + h + ">" + cells + "</tr>";
+    }
+    return html + "</tbody></table>";
+  }
+
+  function renderPreview() {
+    var box = $("rp-preview-box");
+    box.innerHTML = '<p class="hint">بيتجهّز…</p>';
+    return buildFilledWorkbook().then(function (wb) {
+      var html = "";
+      SECS.forEach(function (sec) {
+        var ws = wb.getWorksheet(SHEET_OF[sec.id]);
+        if (!ws) return;
+        html += '<div class="rp-page" data-sec="' + sec.id + '">' + sheetToHtml(ws) + '</div>';
+      });
+      box.innerHTML = html;
+      $("rp-preview-wrap").classList.remove("hidden");
+      $("rp-actions").classList.remove("hidden");
+    }).catch(function (e) {
+      box.innerHTML = '<p class="hint">مش مشكلة في تحميل القالب: ' + esc(e && e.message ? e.message : e) + '</p>';
+    });
+  }
+
   function rowBreaks(el) {
     var top = el.getBoundingClientRect().top;
     var out = [];
@@ -532,64 +791,65 @@
 
   function buildPDF() {
     return new Promise(function (resolve, reject) {
-    if ($("rp-preview-wrap").classList.contains("hidden")) renderPreview();
-    var pages = Array.prototype.slice.call(document.querySelectorAll("#rp-preview-box .rp-page"));
-    var jsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
-    var pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-    var pageW = 297, pageH = 210, margin = 6;
-    var imgW = pageW - margin * 2;
-    var started = false;
+      var pages = Array.prototype.slice.call(document.querySelectorAll("#rp-preview-box .rp-page"));
+      if (!pages.length) { reject(new Error("مفيش معاينة")); return; }
+      var jsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+      var pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+      var pageW = 297, pageH = 210, margin = 6;
+      var imgW = pageW - margin * 2;
+      var started = false;
 
-    function next(el) {
-      if (!el) { resolve(pdf); return; }
-      var breaksCss = rowBreaks(el);
-      html2canvas(el, { scale: 2, backgroundColor: "#ffffff", useCORS: true }).then(function (canvas) {
-        var pxPerMm = canvas.width / imgW;
-        var pageHpx = (pageH - margin * 2) * pxPerMm;
-        var scaleF = canvas.width / Math.max(1, el.offsetWidth);
-        var breaks = breaksCss.map(function (b) { return b * scaleF; });
-        var y = 0;
-        while (y < canvas.height - 1) {
-          var limit = y + pageHpx;
-          var cut = canvas.height;
-          if (limit < canvas.height) {
-            cut = limit;
-            for (var i = 0; i < breaks.length; i++) {
-              if (breaks[i] > y + 20 && breaks[i] <= limit) cut = Math.max(cut === limit ? 0 : cut, breaks[i]);
+      function next(el) {
+        if (!el) { resolve(pdf); return; }
+        var breaksCss = rowBreaks(el);
+        html2canvas(el, { scale: 2, backgroundColor: "#ffffff", useCORS: true }).then(function (canvas) {
+          var pxPerMm = canvas.width / imgW;
+          var pageHpx = (pageH - margin * 2) * pxPerMm;
+          var scaleF = canvas.width / Math.max(1, el.offsetWidth);
+          var breaks = breaksCss.map(function (b) { return b * scaleF; });
+          var y = 0;
+          while (y < canvas.height - 1) {
+            var limit = y + pageHpx;
+            var cut = canvas.height;
+            if (limit < canvas.height) {
+              cut = limit;
+              for (var i = 0; i < breaks.length; i++) {
+                if (breaks[i] > y + 20 && breaks[i] <= limit) cut = Math.max(cut === limit ? 0 : cut, breaks[i]);
+              }
+              if (!cut || cut <= y) cut = limit;
             }
-            if (!cut || cut <= y) cut = limit;
+            var sliceH = cut - y;
+            var c2 = document.createElement("canvas");
+            c2.width = canvas.width;
+            c2.height = Math.ceil(sliceH);
+            c2.getContext("2d").drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+            if (started) pdf.addPage();
+            var drawH = sliceH / pxPerMm;
+            if (sliceH >= canvas.height - 1 && drawH > pageH - margin * 2) drawH = pageH - margin * 2;
+            pdf.addImage(c2.toDataURL("image/jpeg", 0.92), "JPEG", margin, margin, imgW, drawH);
+            started = true;
+            y = cut;
           }
-          var sliceH = cut - y;
-          var c2 = document.createElement("canvas");
-          c2.width = canvas.width;
-          c2.height = Math.ceil(sliceH);
-          c2.getContext("2d").drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
-          if (started) pdf.addPage();
-          var drawH = sliceH / pxPerMm;
-          if (sliceH >= canvas.height - 1 && drawH > pageH - margin * 2) drawH = pageH - margin * 2;
-          pdf.addImage(c2.toDataURL("image/jpeg", 0.92), "JPEG", margin, margin, imgW, drawH);
-          started = true;
-          y = cut;
-        }
-        next(pages[pages.indexOf(el) + 1]);
-      }).catch(function (e) { reject(e); });
-    }
-    next(pages[0]);
-  });
+          next(pages[pages.indexOf(el) + 1]);
+        }).catch(function (e) { reject(e); });
+      }
+      next(pages[0]);
+    });
   }
 
   function exportPDF() {
-    var btn = $("rp-pdf");
-    var old = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = "بيتحمّل…";
-    buildPDF().then(function (pdf) {
-      pdf.save(("تقرير الحوافز " + (report.month || "")).trim() + ".pdf");
-      btn.disabled = false; btn.textContent = old;
-    }).catch(function () {
-      btn.disabled = false; btn.textContent = old;
-      alert("حصلت مشكلة في تجهيز الـ PDF. جرّب تاني.");
-    });
+    var btn = $("rp-pdf"), old = btn.textContent;
+    btn.disabled = true; btn.textContent = "بيتحمّل…";
+    var prep = $("rp-preview-wrap").classList.contains("hidden") ? renderPreview() : Promise.resolve();
+    prep.then(function () { return new Promise(function (r) { setTimeout(r, 120); }); })
+      .then(buildPDF)
+      .then(function (pdf) {
+        pdf.save(("تقرير الحوافز " + (report.month || "")).trim() + ".pdf");
+        btn.disabled = false; btn.textContent = old;
+      }).catch(function () {
+        btn.disabled = false; btn.textContent = old;
+        alert("حصلت مشكلة في تجهيز الـ PDF. جرّب تاني.");
+      });
   }
 
   /* ---------- ربط ---------- */
@@ -597,11 +857,15 @@
     if (!$("view-report")) return;
     $("rp-school").value = report.school || "";
     $("rp-month").value = report.month || "";
+    $("rp-manager").value = report.manager || "";
     $("rp-school").addEventListener("change", function () {
       report.school = $("rp-school").value; saveReport(); hidePreview();
     });
     $("rp-month").addEventListener("change", function () {
       report.month = $("rp-month").value; saveReport(); hidePreview();
+    });
+    $("rp-manager").addEventListener("change", function () {
+      report.manager = $("rp-manager").value; saveReport(); hidePreview();
     });
     $("rp-add").addEventListener("click", function () {
       if (curSec === "mirrors") return;
@@ -631,5 +895,9 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
 
-  window.HawafezReport = { exportExcel: exportExcel, exportPDF: exportPDF, buildWorkbook: buildWorkbook, buildPDF: buildPDF, renderPreview: renderPreview, report: report };
+  window.HawafezReport = {
+    exportExcel: exportExcel, exportPDF: exportPDF, renderPreview: renderPreview,
+    buildPDF: buildPDF, buildFilledWorkbook: buildFilledWorkbook,
+    sheetToHtml: sheetToHtml, report: report
+  };
 })();
