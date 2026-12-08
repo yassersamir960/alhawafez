@@ -225,19 +225,38 @@
 
     <div class="seg seg-sections" id="rp-sections"></div>
 
-    <div class="card">
+    <div class="card" id="rp-rows-card">
       <h2 class="card-title" id="rp-sec-title">الصفوف</h2>
       <p class="hint" id="rp-paste-hint"></p>
-      <textarea id="rp-paste" rows="5" placeholder="172&#9;سبب الغرامة&#9;اسم المخطئ&#9;سارة&#9;50"></textarea>
+
+      <div id="rp-undo" class="rp-undo hidden">
+        <span id="rp-undo-txt"></span>
+        <button type="button" class="btn ghost small" id="rp-undo-btn">تراجع</button>
+      </div>
+
+      <div id="rp-rows" class="rp-rows"></div>
+      <div id="rp-sum" class="rp-sumline hidden"></div>
+
       <div class="btn-row">
-        <button id="rp-add" class="btn primary">أضف الصفوف</button>
+        <button id="rp-addrow" class="btn primary">+ ضيف صف</button>
         <button id="rp-clear" class="btn ghost">مسح القسم</button>
       </div>
+
+      <details id="rp-paste-wrap" class="rp-paste">
+        <summary>لصق صفوف كتير مرة واحدة (اختياري)</summary>
+        <p class="hint" id="rp-paste-hint2"></p>
+        <textarea id="rp-paste" rows="4" placeholder="172&#9;سبب الغرامة&#9;اسم المخطئ&#9;سارة&#9;50"></textarea>
+        <div class="btn-row">
+          <button id="rp-add" class="btn ghost">أضف الصفوف</button>
+        </div>
+      </details>
     </div>
 
-    <div class="card">
+    <div class="card" id="rp-table-card">
       <div id="rp-table"></div>
     </div>
+
+    <datalist id="rp-acc-list"></datalist>
 
     <div class="btn-row">
       <button id="rp-preview" class="btn primary">عرض التقرير</button>
