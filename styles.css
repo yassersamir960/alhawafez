@@ -276,3 +276,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 .rp-paste{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px}
 .rp-paste summary{font-size:13px;font-weight:700;color:var(--navy);cursor:pointer;padding:4px 0}
 .rp-paste[open] summary{margin-bottom:4px}
+
+/* تنبيه الصفوف اللي ناقصها مضاعف في القواعد */
+.rp-warn{margin:10px 0 4px;padding:10px 12px;border-radius:12px;background:#fff5e6;border:1px solid #e8b46a;color:#6b4400;font-size:13px;line-height:1.75}
+.rp-warn b{color:#8a4b00}
