@@ -74,12 +74,52 @@
   function multiplierFor(secId, person) {
     var sec = rulesSection(secId);
     if (!sec) return { mult: 0, found: false };
-    var row = (sec.multipliers || []).filter(function (m) {
-      return String(m.person).trim() === String(person || "").trim();
-    })[0];
+    var want = normName(person);
+    var row = null;
+    (sec.multipliers || []).forEach(function (m) {
+      if (row) return;
+      if (want && normName(m.person) === want) row = m;
+    });
     if (!row) return { mult: 0, found: false };
     var v = row.values ? num(row.values[schoolId()]) : null;
     return { mult: v === null ? 0 : v, found: v !== null };
+  }
+
+  function schoolLabel() {
+    var id = schoolId();
+    var hit = (rules.schools || []).filter(function (s) { return s.id === id; })[0];
+    return hit ? hit.name : "";
+  }
+
+  function missingMult() {
+    var out = [];
+    ["mali", "idari"].forEach(function (k) {
+      rowsOf(k).forEach(function (r, i) {
+        var c = computeRow(k, r);
+        if (!c.multFound) out.push({ sec: k, i: i + 1, acc: String(r.accountant === undefined || r.accountant === null ? "" : r.accountant).trim() });
+      });
+    });
+    return out;
+  }
+
+  /* تنبيه واضح بدل الصفر الساكت: مين اللي ناقصه مضاعف في القواعد */
+  function warnHtml() {
+    var miss = missingMult();
+    if (!miss.length) return "";
+    var bySec = {};
+    miss.forEach(function (m) { (bySec[m.sec] = bySec[m.sec] || []).push(m); });
+    var out = "";
+    Object.keys(bySec).forEach(function (k) {
+      var secName = k === "mali" ? "مالي" : "إداري";
+      var names = bySec[k].map(function (m) {
+        return "«" + esc(m.acc || "من غير اسم محاسب") + "» (صف " + m.i + ")";
+      }).join("، ");
+      out += '<div class="rp-warn"><b>الأصفار اللي في الأعمدة دي مش غلط في الحساب: مفيش مضاعف في القواعد للمحاسب ' + names +
+        ' في قسم «' + secName + '».</b><br>روح تبويب «القواعد» ← قسم «' + secName +
+        '» ← جدول المضاعفات: ضيف اسم المحاسب زي ما هو مكتوب في خانة «المحاسب» بالظبط، وحط المضاعف قدام مدرسة «' +
+        esc(schoolLabel()) + '». بعد كده الأرقام بتتحدث لوحدها.</div>';
+    });
+    return out;
   }
 
   /* ---------- حساب صف ---------- */
@@ -325,7 +365,8 @@
     }
     var t = sectionTotals(secId).sums;
     el.classList.remove("hidden");
-    el.innerHTML =
+    var missSec = missingMult().filter(function (m) { return m.sec === secId; }).length;
+    el.innerHTML = (missSec ? '<span class="bad">⚠ ' + missSec + ' صف من غير مضاعف في القواعد</span>' : '') +
       '<span>عدد الصفوف <b>' + rows.length + '</b></span>' +
       '<span>إجمالي الغرامات <b>' + money(t.fine) + '</b></span>' +
       '<span>إجمالي المكافآت <b>' + money(t.total) + '</b></span>' +
@@ -917,7 +958,7 @@
           if (!ws) return;
           html += '<div class="rp-page" data-sec="' + sec.id + '">' + sheetToHtml(ws) + '</div>';
         });
-        box.innerHTML = html || '<p class="hint">مفيش صفحات.</p>';
+        box.innerHTML = warnHtml() + (html || '<p class="hint">مفيش صفحات.</p>');
         $("rp-xlsx-name").textContent = xlsxName;
         $("rp-xlsx-dl").disabled = false;
         btn.disabled = false; btn.textContent = old;
@@ -1065,7 +1106,7 @@
         if (!ws) return;
         html += '<div class="rp-page" data-sec="' + sec.id + '">' + sheetToHtml(ws) + '</div>';
       });
-      box.innerHTML = html;
+      box.innerHTML = warnHtml() + html;
       $("rp-preview-wrap").classList.remove("hidden");
       $("rp-actions").classList.remove("hidden");
     }).catch(function (e) {
