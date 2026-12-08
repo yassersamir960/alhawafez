@@ -144,6 +144,10 @@
     $("c-total").textContent = fmt(res.total);
     $("c-peracc").textContent = res.perAcc === null ? "—" : fmt(res.perAcc);
 
+    if ($("cl-mult")) $("cl-mult").textContent = $("c-mult").textContent;
+    if ($("cl-base")) $("cl-base").textContent = $("c-base").textContent;
+    if ($("cl-peracc")) $("cl-peracc").textContent = $("c-peracc").textContent;
+
     var warnEl = $("c-warn");
     if (res.warning) {
       warnEl.textContent = res.warning;
@@ -467,7 +471,7 @@
     buildSectionPicker($("rules-sections"), rulesSectionId, onRulesSection);
     fillSchools(); fillPeople(); fillCases(); renderRules(); renderCalc();
   });
-  $("d-version").textContent = "الإصدار 3.0 — البيانات محفوظة على الجهاز فقط";
+  $("d-version").textContent = "الإصدار 6-3 — البيانات محفوظة على الجهاز فقط";
 
   /* ---------------- boot ---------------- */
   fillSchools();
@@ -513,7 +517,15 @@
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("sw.js").catch(function () {});
+      navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) {
+        if (reg && reg.update) reg.update();
+      }).catch(function () {});
+      var reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (reloaded) return;
+        reloaded = true;
+        window.location.reload();
+      });
     });
   }
 })();
