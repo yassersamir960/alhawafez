@@ -235,3 +235,32 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 .rp-xlsx-prev{overflow-x:auto;background:#eef2f7;padding:8px;border-radius:8px;-webkit-overflow-scrolling:touch}
 .rp-pdf-frame{display:block;width:100%;height:70vh;min-height:420px;border:1px solid #d6dee8;border-radius:8px;background:#fff}
 @media (max-width:520px){.rp-pdf-frame{height:60vh;min-height:320px}}
+
+/* ---------- صفوف المالي/الإداري: خانه لكل بيان ---------- */
+.rp-rows{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.rp-none{margin:6px 0 2px}
+.rp-row{border:1px solid var(--line);border-radius:14px;padding:10px;background:#fbfcfe}
+.rp-row-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.rp-row-head>span{font-size:13px;font-weight:700;color:var(--navy)}
+.rp-del{border:0;background:transparent;color:var(--red);font-family:inherit;font-size:12.5px;font-weight:700;padding:5px 9px;border-radius:9px;cursor:pointer}
+.rp-del:active{background:var(--red-soft)}
+.rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rp-f{display:block;min-width:0}
+.rp-f.full{grid-column:1 / -1}
+.rp-f>span{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.rp-f input{padding:9px 10px;font-size:16px;border-radius:10px;min-width:0}
+.rp-row-foot{display:flex;align-items:flex-end;gap:10px;margin-top:8px;flex-wrap:wrap}
+.rp-case{display:block;flex:0 0 132px;min-width:0}
+.rp-case>span{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.rp-case select{padding:8px 10px;font-size:14px;border-radius:10px}
+.rp-calc{flex:1 1 150px;font-size:12.5px;color:var(--muted);text-align:right;line-height:1.6}
+.rp-calc b{color:var(--navy);font-variant-numeric:tabular-nums}
+.rp-calc .bad{color:var(--red);font-weight:700}
+.rp-sumline{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;font-size:12px;color:var(--muted);margin-top:10px;padding:9px 11px;background:#f2f5fa;border-radius:10px;line-height:1.9}
+.rp-sumline b{color:var(--navy);font-variant-numeric:tabular-nums}
+@media (max-width:360px){.rp-sumline{grid-template-columns:1fr}}
+.rp-undo{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--amber-soft);border:1px solid #f0dcae;color:var(--amber);border-radius:10px;padding:8px 11px;font-size:13px;font-weight:600;margin-top:10px}
+.rp-undo .btn{margin:0;flex:0 0 auto;background:#fff}
+.rp-paste{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px}
+.rp-paste summary{font-size:13px;font-weight:700;color:var(--navy);cursor:pointer;padding:4px 0}
+.rp-paste[open] summary{margin-bottom:4px}
