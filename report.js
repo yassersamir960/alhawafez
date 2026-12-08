@@ -261,15 +261,24 @@
     return 'المضاعف <b>' + c.mult + '</b> × <b>' + money(c.fine) + '</b> = <b>' + money(c.total) + '</b>';
   }
 
+  var draftRow = null;
+
   function rowCardsHtml(secId) {
     var rows = report[secId] || [];
-    if (!rows.length) {
+    var items = [];
+    if (rows.length) {
+      rows.forEach(function (r, i) { items.push({ r: r, i: i }); });
+    } else if (draftRow) {
+      items.push({ r: draftRow, i: -1 });
+    }
+    if (!items.length) {
       return '<p class="hint rp-none">مفيش صفوف في القسم ده لسه. دوس «+ ضيف صف» واكتب أول غرامة.</p>';
     }
     var html = "";
-    rows.forEach(function (r, i) {
+    items.forEach(function (it) {
+      var r = it.r, i = it.i;
       html += '<div class="rp-row" data-row="' + i + '">' +
-        '<div class="rp-row-head"><span>صف ' + (i + 1) + '</span>' +
+        '<div class="rp-row-head"><span>صف ' + (i < 0 ? 1 : i + 1) + '</span>' +
         '<button type="button" class="rp-del" data-del="' + i + '">حذف الصف</button></div>' +
         '<div class="rp-grid">';
       ROW_FIELDS.forEach(function (fd) {
@@ -331,12 +340,24 @@
     if (!box) return;
     function apply(inp) {
       var i = Number(inp.dataset.i), f = inp.dataset.f;
+      if (i < 0) {
+        if (!draftRow) return;
+        if (!report[secId]) report[secId] = [];
+        report[secId].push(draftRow);
+        draftRow = null;
+        i = report[secId].length - 1;
+        var card = inp.closest ? inp.closest(".rp-row") : null;
+        if (card) {
+          card.querySelectorAll('[data-i="-1"]').forEach(function (el) { el.dataset.i = String(i); });
+        }
+      }
       var row = (report[secId] || [])[i];
       if (!row) return;
       if (f === "fine") row.fine = inp.value === "" ? "" : (num(inp.value) || 0);
       else row[f] = inp.value;
       saveReportSoon();
-      var cell = box.querySelector('[data-calc="' + i + '"]');
+      var cardEl = inp.closest ? inp.closest(".rp-row") : null;
+      var cell = cardEl ? cardEl.querySelector("[data-calc]") : null;
       if (cell) cell.innerHTML = rowCalcText(secId, row);
       renderSum(secId);
       livePreview();
@@ -366,6 +387,11 @@
     if (bar) bar.classList.add("hidden");
   }
   function deleteRow(secId, i) {
+    if (i < 0) {
+      draftRow = emptyRow();
+      renderEditor();
+      return;
+    }
     var arr = report[secId] || [];
     if (!arr[i]) return;
     undoState = { sec: secId, index: i, row: arr[i] };
@@ -415,6 +441,7 @@
     var tableCard = $("rp-table-card");
     if (tableCard) tableCard.classList.toggle("hidden", isRows);
 
+    draftRow = (isRows && !(report[curSec] || []).length) ? emptyRow() : null;
     if ($("rp-rows")) $("rp-rows").innerHTML = isRows ? rowCardsHtml(curSec) : "";
     if ($("rp-addrow")) $("rp-addrow").classList.toggle("hidden", !isRows);
 
