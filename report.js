@@ -200,6 +200,7 @@
       if (s.id === curSec) b.classList.add("on");
       b.addEventListener("click", function () {
         curSec = s.id;
+        hideUndo();
         buildSecPicker();
         renderEditor();
       });
@@ -235,14 +236,211 @@
     return out;
   }
 
+  /* ---------- صفوف المالي/الإداري: خانه لكل بيان ---------- */
+  var ROW_FIELDS = [
+    { f: "receipt", label: "رقم الإيصال", type: "text", mode: "numeric" },
+    { f: "fine", label: "مبلغ الغرامة", type: "number", mode: "decimal" },
+    { f: "reason", label: "سبب الغرامة", type: "text", full: true },
+    { f: "wrongdoer", label: "المخطئ", type: "text" },
+    { f: "accountant", label: "المحاسب", type: "text", list: true }
+  ];
+
+  var saveTimer = null;
+  function saveReportSoon() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () { saveTimer = null; saveReport(); }, 250);
+  }
+
+  function emptyRow() {
+    return { receipt: "", reason: "", wrongdoer: "", accountant: "", fine: "", kase: "عادي" };
+  }
+
+  function rowCalcText(secId, row) {
+    var c = computeRow(secId, row);
+    if (!c.multFound) return '<span class="bad">مفيش مضاعف للمحاسب ده في القواعد</span>';
+    return 'المضاعف <b>' + c.mult + '</b> × <b>' + money(c.fine) + '</b> = <b>' + money(c.total) + '</b>';
+  }
+
+  function rowCardsHtml(secId) {
+    var rows = report[secId] || [];
+    if (!rows.length) {
+      return '<p class="hint rp-none">مفيش صفوف في القسم ده لسه. دوس «+ ضيف صف» واكتب أول غرامة.</p>';
+    }
+    var html = "";
+    rows.forEach(function (r, i) {
+      html += '<div class="rp-row" data-row="' + i + '">' +
+        '<div class="rp-row-head"><span>صف ' + (i + 1) + '</span>' +
+        '<button type="button" class="rp-del" data-del="' + i + '">حذف الصف</button></div>' +
+        '<div class="rp-grid">';
+      ROW_FIELDS.forEach(function (fd) {
+        var v = r[fd.f];
+        if (v === undefined || v === null) v = "";
+        var attrs = 'data-i="' + i + '" data-f="' + fd.f + '"';
+        if (fd.type === "number") attrs += ' type="number" step="any" inputmode="' + fd.mode + '"';
+        else if (fd.mode) attrs += ' inputmode="' + fd.mode + '"';
+        if (fd.list) attrs += ' list="rp-acc-list" autocomplete="off"';
+        html += '<label class="rp-f' + (fd.full ? " full" : "") + '"><span>' + fd.label + '</span>' +
+          '<input ' + attrs + ' value="' + esc(v) + '"></label>';
+      });
+      html += '</div>' +
+        '<div class="rp-row-foot">' +
+        '<label class="rp-case"><span>الحالة</span><select data-i="' + i + '" data-f="kase">' +
+        '<option' + (r.kase === "إيصال نسرين" ? "" : " selected") + '>عادي</option>' +
+        '<option' + (r.kase === "إيصال نسرين" ? " selected" : "") + '>إيصال نسرين</option>' +
+        '</select></label>' +
+        '<span class="rp-calc" data-calc="' + i + '">' + rowCalcText(secId, r) + '</span>' +
+        '</div></div>';
+    });
+    return html;
+  }
+
+  function refreshAccList(secId) {
+    var dl = $("rp-acc-list");
+    if (!dl) return;
+    dl.innerHTML = "";
+    accountantsFor(secId).forEach(function (nm) {
+      var o = document.createElement("option");
+      o.value = nm;
+      dl.appendChild(o);
+    });
+  }
+
+  function renderSum(secId) {
+    var el = $("rp-sum");
+    if (!el) return;
+    var rows = report[secId] || [];
+    if (secId !== "mali" && secId !== "idari" || !rows.length) {
+      el.classList.add("hidden");
+      el.innerHTML = "";
+      return;
+    }
+    var t = sectionTotals(secId).sums;
+    el.classList.remove("hidden");
+    el.innerHTML =
+      '<span>عدد الصفوف <b>' + rows.length + '</b></span>' +
+      '<span>إجمالي الغرامات <b>' + money(t.fine) + '</b></span>' +
+      '<span>إجمالي المكافآت <b>' + money(t.total) + '</b></span>' +
+      '<span>مكافأة المحاسبين <b>' + money(t.accShare) + '</b></span>' +
+      '<span>زيادة المحاسبين <b>' + money(t.accInc) + '</b></span>' +
+      '<span>مكافأة المدير <b>' + money(t.mgrShare) + '</b></span>' +
+      '<span>زيادة المدير <b>' + money(t.mgrInc) + '</b></span>';
+  }
+
+  function bindCardEvents(secId) {
+    var box = $("rp-rows");
+    if (!box) return;
+    function apply(inp) {
+      var i = Number(inp.dataset.i), f = inp.dataset.f;
+      var row = (report[secId] || [])[i];
+      if (!row) return;
+      if (f === "fine") row.fine = inp.value === "" ? "" : (num(inp.value) || 0);
+      else row[f] = inp.value;
+      saveReportSoon();
+      var cell = box.querySelector('[data-calc="' + i + '"]');
+      if (cell) cell.innerHTML = rowCalcText(secId, row);
+      renderSum(secId);
+      livePreview();
+    }
+    box.querySelectorAll("input,select").forEach(function (inp) {
+      inp.addEventListener("input", function () { apply(inp); });
+      inp.addEventListener("change", function () { apply(inp); });
+    });
+    box.querySelectorAll("[data-del]").forEach(function (b) {
+      b.addEventListener("click", function () { deleteRow(secId, Number(b.dataset.del)); });
+    });
+  }
+
+  var undoState = null, undoTimer = null;
+  function showUndo(txt) {
+    var bar = $("rp-undo");
+    if (!bar) return;
+    $("rp-undo-txt").textContent = txt;
+    bar.classList.remove("hidden");
+    if (undoTimer) clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideUndo, 9000);
+  }
+  function hideUndo() {
+    undoState = null;
+    if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
+    var bar = $("rp-undo");
+    if (bar) bar.classList.add("hidden");
+  }
+  function deleteRow(secId, i) {
+    var arr = report[secId] || [];
+    if (!arr[i]) return;
+    undoState = { sec: secId, index: i, row: arr[i] };
+    arr.splice(i, 1);
+    saveReport();
+    renderEditor();
+    livePreview();
+    var label = undoState.row.reason || undoState.row.receipt || "";
+    showUndo("اتحذف صف " + (i + 1) + (label ? " — " + label : ""));
+  }
+  function undoDelete() {
+    if (!undoState) return;
+    var st = undoState;
+    var arr = report[st.sec] || [];
+    arr.splice(Math.min(st.index, arr.length), 0, st.row);
+    saveReport();
+    hideUndo();
+    renderEditor();
+    hidePreview();
+  }
+  function addRow() {
+    if (curSec !== "mali" && curSec !== "idari") return;
+    if (!report[curSec]) report[curSec] = [];
+    report[curSec].push(emptyRow());
+    saveReport();
+    hideUndo();
+    renderEditor();
+    livePreview();
+    var cards = $("rp-rows").querySelectorAll(".rp-row");
+    var last = cards[cards.length - 1];
+    if (last) {
+      if (last.scrollIntoView) last.scrollIntoView({ block: "center", behavior: "smooth" });
+      var inp = last.querySelector("input");
+      if (inp && inp.focus) inp.focus();
+    }
+  }
+
   function renderEditor() {
     var sec = secDef(curSec);
-    $("rp-sec-title").textContent = "صفوف قسم " + sec.name;
-    $("rp-paste-hint").textContent = PASTE_HINT[curSec] || "";
     var isMirror = curSec === "mirrors";
-    $("rp-paste").parentNode.classList.toggle("hidden", isMirror);
-    $("rp-table").innerHTML = isMirror ? mirrorsTableHtml() : rowsTableHtml(curSec);
-    bindRowEvents();
+    var isRows = curSec === "mali" || curSec === "idari";
+
+    $("rp-sec-title").textContent = "صفوف قسم " + sec.name;
+
+    var rowsCard = $("rp-rows-card");
+    if (rowsCard) rowsCard.classList.toggle("hidden", isMirror);
+    var tableCard = $("rp-table-card");
+    if (tableCard) tableCard.classList.toggle("hidden", isRows);
+
+    if ($("rp-rows")) $("rp-rows").innerHTML = isRows ? rowCardsHtml(curSec) : "";
+    if ($("rp-addrow")) $("rp-addrow").classList.toggle("hidden", !isRows);
+
+    var pasteWrap = $("rp-paste-wrap");
+    if (pasteWrap) {
+      pasteWrap.classList.toggle("hidden", isMirror);
+      if (isRows) pasteWrap.removeAttribute("open");
+      else pasteWrap.setAttribute("open", "");
+    }
+
+    $("rp-paste-hint").textContent = isRows
+      ? "اكتب كل غرامة في صف لوحدها — تقدر تزوّد صفوف أو تحذف صفوف على قد عدد الغرامات."
+      : (PASTE_HINT[curSec] || "");
+    if ($("rp-paste-hint2")) $("rp-paste-hint2").textContent = PASTE_HINT[curSec] || "";
+
+    if ($("rp-table")) {
+      $("rp-table").innerHTML = isRows ? "" : (isMirror ? mirrorsTableHtml() : rowsTableHtml(curSec));
+    }
+
+    refreshAccList(curSec);
+    if (isRows) {
+      bindCardEvents(curSec);
+      renderSum(curSec);
+    } else if (!isMirror) {
+      bindRowEvents();
+    }
   }
 
   function rowsTableHtml(secId) {
@@ -325,16 +523,33 @@
     });
   }
 
-  function hidePreview() {
-    ["rp-preview-wrap", "rp-actions", "rp-xlsx-wrap", "rp-pdf-wrap"].forEach(function (id) {
-      var el = $(id); if (el) el.classList.add("hidden");
-    });
+  function dropFiles() {
     xlsxBuf = null;
     if (pdfUrl) { URL.revokeObjectURL(pdfUrl); pdfUrl = null; }
     pdfBlob = null;
     if ($("rp-pdf-frame")) $("rp-pdf-frame").removeAttribute("src");
     if ($("rp-xlsx-dl")) $("rp-xlsx-dl").disabled = true;
     if ($("rp-pdf-dl")) $("rp-pdf-dl").disabled = true;
+    ["rp-xlsx-wrap", "rp-pdf-wrap"].forEach(function (id) {
+      var el = $(id); if (el) el.classList.add("hidden");
+    });
+  }
+
+  function hidePreview() {
+    ["rp-preview-wrap", "rp-actions"].forEach(function (id) {
+      var el = $(id); if (el) el.classList.add("hidden");
+    });
+    dropFiles();
+  }
+
+  /* تعديل رقم: الملفات الجاهزة بتبقى قديمة فتتشال، والمعاينة الظاهرة بتتحدّث لوحدها */
+  var liveTimer = null;
+  function livePreview() {
+    dropFiles();
+    var box = $("rp-preview-wrap");
+    if (!box || box.classList.contains("hidden")) return;
+    if (liveTimer) clearTimeout(liveTimer);
+    liveTimer = setTimeout(function () { liveTimer = null; renderPreview(true); }, 800);
   }
 
   /* ---------- بناء التقرير ---------- */
@@ -813,9 +1028,9 @@
     return html + "</tbody></table>";
   }
 
-  function renderPreview() {
+  function renderPreview(quiet) {
     var box = $("rp-preview-box");
-    box.innerHTML = '<p class="hint">بيتجهّز…</p>';
+    if (!quiet) box.innerHTML = '<p class="hint">بيتجهّز…</p>';
     return buildFilledWorkbook().then(function (wb) {
       var html = "";
       SECS.forEach(function (sec) {
@@ -930,14 +1145,16 @@
     $("rp-month").value = report.month || "";
     $("rp-manager").value = report.manager || "";
     $("rp-school").addEventListener("change", function () {
-      report.school = $("rp-school").value; saveReport(); hidePreview();
+      report.school = $("rp-school").value; saveReport(); livePreview();
     });
     $("rp-month").addEventListener("change", function () {
-      report.month = $("rp-month").value; saveReport(); hidePreview();
+      report.month = $("rp-month").value; saveReport(); livePreview();
     });
     $("rp-manager").addEventListener("change", function () {
-      report.manager = $("rp-manager").value; saveReport(); hidePreview();
+      report.manager = $("rp-manager").value; saveReport(); livePreview();
     });
+    if ($("rp-addrow")) $("rp-addrow").addEventListener("click", addRow);
+    if ($("rp-undo-btn")) $("rp-undo-btn").addEventListener("click", undoDelete);
     $("rp-add").addEventListener("click", function () {
       if (curSec === "mirrors") return;
       var parsed = parsePaste(curSec, $("rp-paste").value);
